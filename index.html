@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>สแกน QR ออเดอร์ · ชอบไหม</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#000;color:#fff;font:16px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none}
+video{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;background:#000}
+.frame{position:fixed;left:50%;top:42%;width:min(70vw,52vh);aspect-ratio:1;transform:translate(-50%,-50%);border-radius:20px;box-shadow:0 0 0 9999px rgba(0,0,0,.45);outline:3px solid rgba(255,255,255,.95);pointer-events:none}
+.frame::after{content:"";position:absolute;left:8%;right:8%;top:50%;height:2px;background:#ff3b5c;box-shadow:0 0 12px #ff3b5c;animation:sweep 1.6s ease-in-out infinite}
+@keyframes sweep{0%,100%{top:12%}50%{top:88%}}
+@media (prefers-reduced-motion:reduce){.frame::after{animation:none}}
+.top{position:fixed;left:0;right:0;top:0;padding:calc(10px + env(safe-area-inset-top)) 12px 10px;display:flex;gap:8px;align-items:center;background:linear-gradient(#000c,#0000)}
+.top b{flex:1;font-size:17px}
+.btn{min-height:44px;padding:0 14px;border-radius:12px;border:0;background:rgba(255,255,255,.16);color:#fff;font:600 15px inherit;font-family:inherit;cursor:pointer}
+.btn.on{background:#ffd23f;color:#111}
+.btn[hidden]{display:none}
+#msg{position:fixed;left:0;right:0;top:calc(42% + min(35vw,26vh) + 14px);text-align:center;padding:0 20px;font-weight:600;text-shadow:0 1px 3px #000}
+.panel{position:fixed;left:0;right:0;bottom:0;padding:12px 12px calc(12px + env(safe-area-inset-bottom));background:linear-gradient(#0000,#000d 30%);display:grid;gap:10px}
+.row{display:flex;gap:8px;align-items:center}
+select,input[type=text]{flex:1;min-width:0;min-height:46px;border-radius:12px;border:1px solid #555;background:#161618;color:#fff;font:500 16px inherit;font-family:inherit;padding:0 12px}
+input[type=range]{flex:1;accent-color:#ffd23f}
+.row label{font-size:13px;color:#ccc;white-space:nowrap}
+#go{position:fixed;inset:0;display:grid;place-items:center;background:rgba(0,0,0,.6);z-index:5}
+#go button{min-width:240px;min-height:72px;border:0;border-radius:20px;background:#d0598f;color:#fff;font:800 21px inherit;font-family:inherit;box-shadow:0 10px 40px #000a}
+#go[hidden],#ok[hidden]{display:none}
+#ok{position:fixed;inset:0;z-index:6;display:grid;place-items:center;align-content:center;gap:8px;background:rgba(22,107,55,.95);text-align:center}
+#ok b{font-size:52px}#ok span{font-size:16px;opacity:.9}
+#info{font-size:11px;color:#aaa;text-align:center}
+</style>
+</head>
+<body>
+<video id="v" playsinline muted autoplay></video>
+<div class="frame" aria-hidden="true"></div>
+<div class="top"><b>สแกน QR ออเดอร์</b><button class="btn" id="torch" type="button" hidden>ไฟฉาย</button><button class="btn" id="back" type="button">กลับ</button></div>
+<div id="msg">กำลังเปิดกล้อง…</div>
+<div class="panel">
+  <div class="row"><select id="cam" aria-label="เลือกกล้อง"><option>กล้องหลัง</option></select><button class="btn" id="flip" type="button">สลับ</button></div>
+  <div class="row" id="zoomRow" hidden><label for="zoom">ซูม</label><input type="range" id="zoom" min="1" max="1" step="0.1" value="1"><label id="zv">1×</label></div>
+  <form class="row" id="man"><input type="text" id="oid" inputmode="numeric" autocomplete="off" placeholder="หรือพิมพ์เลขออเดอร์"><button class="btn" type="submit">เปิด</button></form>
+  <div id="info"></div>
+</div>
+<div id="go" hidden><button type="button" id="goBtn">แตะเพื่อเริ่มสแกน</button></div>
+<div id="ok" hidden><b id="okN"></b><span>กำลังกลับไปหน้าแพคสินค้า…</span></div>
+<script src="jsQR.js"></script>
+<script>
+(function(){
+  var EXEC='https://script.google.com/macros/s/AKfycbx1-m9NYaTOkewfKMdCCsKeOpuuL20L7iBMSXjjlmGtdKVtPj7Ujp7_fj6T6og6idLvMQ/exec';
+  var qs=new URLSearchParams(location.search),bk=qs.get('back')||'';
+  if(!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/(exec|dev)$/.test(bk))bk=EXEC;
+  var $=function(s){return document.getElementById(s)};
+  var v=$('v'),msg=$('msg'),sel=$('cam'),info=$('info'),zoom=$('zoom'),torch=$('torch');
+  var c=document.createElement('canvas'),g=c.getContext('2d',{willReadFrequently:true});
+  var stream=null,track=null,cams=[],det=null,busy=false,done=false,torchOn=false,wd=null,runId=0;
+  var AC=window.AudioContext||window.webkitAudioContext,ac=null;
+  try{ac=new AC()}catch(e){}
+  function store(k,v){try{if(v===undefined)return localStorage.getItem('cbp_'+k)||'';localStorage.setItem('cbp_'+k,v)}catch(e){return ''}}
+  function unlock(){try{if(ac&&ac.state!=='running')ac.resume()}catch(e){}}
+  document.addEventListener('pointerdown',unlock,{passive:true});
+  function beep(){try{unlock();var o=ac.createOscillator(),gn=ac.createGain();o.type='square';o.frequency.value=2200;gn.gain.value=.3;o.connect(gn);gn.connect(ac.destination);o.start();o.stop(ac.currentTime+.14)}catch(e){}}
+  function parse(t){t=String(t||'').trim();var a=t.match(/order\/info\/([0-9A-Za-z_-]+)/)||t.match(/^#?\s*(?:OID\s*:?\s*)?([0-9A-Za-z_-]{1,40})$/i);return a?a[1]:''}
+  function stopCam(){try{stream&&stream.getTracks().forEach(function(t){t.stop()})}catch(e){}stream=null;track=null}
+  function goBack(oid){stopCam();location.replace(bk+'?r=pack'+(oid?'&oid='+encodeURIComponent(oid):''))}
+  function hit(raw){var oid=parse(raw);if(!oid){msg.textContent='QR นี้ไม่ใช่เลขออเดอร์';return}
+    done=true;beep();try{navigator.vibrate&&navigator.vibrate(150)}catch(e){}
+    $('okN').textContent='#'+oid+' ✓';$('ok').hidden=false;setTimeout(function(){goBack(oid)},650)}
+  function live(){return v.videoWidth>0&&v.readyState>=2}
+  async function tick(id){if(done||id!==runId)return;if(busy||!live()){setTimeout(function(){tick(id)},150);return}busy=true;
+    try{var w=v.videoWidth,h=v.videoHeight,s=Math.min(w,h)*.75,z=Math.min(640,s);c.width=z;c.height=z;g.drawImage(v,(w-s)/2,(h-s)/2,s,s,0,0,z,z);
+      var r='';if(det){try{var d=await det.detect(c);if(d&&d.length)r=d[0].rawValue}catch(e){det=null}}
+      if(!r&&window.jsQR){var im=g.getImageData(0,0,z,z),q=jsQR(im.data,z,z,{inversionAttempts:'dontInvert'});if(q&&q.data)r=q.data}
+      if(r)hit(r)}catch(e){}busy=false;if(!done)setTimeout(function(){tick(id)},90)}
+  function kind(l){l=String(l||'').toLowerCase();if(/front|user|หน้า|facetime/.test(l))return 'หน้า';if(/back|rear|environment|หลัง/.test(l))return 'หลัง';return ''}
+  function nice(d,i){var l=d.label||'',k=kind(l),x='';
+    if(/ultra ?wide|ultra-wide|0\.5/i.test(l))x=' · มุมกว้างพิเศษ';else if(/telephoto|tele/i.test(l))x=' · เทเลโฟโต้';else if(/dual|triple/i.test(l))x=' · อัตโนมัติ';else if(/wide/i.test(l))x=' · มุมกว้าง';
+    return (k?'กล้อง'+k:'กล้อง '+(i+1))+x+(l?' ('+l+')':'')}
+  async function listCams(){try{var ds=await navigator.mediaDevices.enumerateDevices();cams=ds.filter(function(d){return d.kind==='videoinput'});
+      cams.sort(function(a,b){return (kind(a.label)==='หลัง'?0:1)-(kind(b.label)==='หลัง'?0:1)});
+      var cur=track&&track.getSettings?track.getSettings().deviceId:'';
+      sel.innerHTML=cams.map(function(d,i){return '<option value="'+d.deviceId+'"'+(d.deviceId===cur?' selected':'')+'>'+nice(d,i).replace(/[<&]/g,'')+'</option>'}).join('')||'<option>กล้อง</option>';
+      $('flip').hidden=cams.length<2}catch(e){}}
+  function caps(){var cp={};try{cp=track.getCapabilities?track.getCapabilities():{}}catch(e){}
+    if(cp.zoom&&cp.zoom.max>cp.zoom.min){zoom.min=cp.zoom.min;zoom.max=cp.zoom.max;zoom.step=cp.zoom.step||.1;var st=track.getSettings();zoom.value=st.zoom||cp.zoom.min;$('zv').textContent=Number(zoom.value).toFixed(1)+'×';$('zoomRow').hidden=false}else $('zoomRow').hidden=true;
+    torch.hidden=!cp.torch;torchOn=false;torch.classList.remove('on');
+    var st2=track.getSettings?track.getSettings():{};info.textContent=(track.label||'กล้อง')+' · '+(st2.width||v.videoWidth)+'×'+(st2.height||v.videoHeight)}
+  function watch(){clearTimeout(wd);wd=setTimeout(function(){if(!done&&!live()){$('go').hidden=false;msg.textContent='ภาพยังไม่ขึ้น แตะปุ่มเพื่อเริ่ม'}},1800)}
+  async function start(devId){var id=++runId;stopCam();msg.textContent='กำลังเปิดกล้อง…';
+    var hi={width:{ideal:1920},height:{ideal:1080}},cons=devId?Object.assign({deviceId:{exact:devId}},hi):Object.assign({facingMode:{ideal:'environment'}},hi);
+    try{stream=await navigator.mediaDevices.getUserMedia({audio:false,video:cons})}
+    catch(e){try{stream=await navigator.mediaDevices.getUserMedia({audio:false,video:devId?{deviceId:{exact:devId}}:true})}
+      catch(e2){msg.textContent=e2&&e2.name==='NotAllowedError'?'ยังไม่ได้อนุญาตกล้อง: กดรูปกุญแจ/aA ที่แถบที่อยู่ แล้วอนุญาตกล้อง':'เปิดกล้องไม่ได้ ('+(e2&&e2.name||e2)+')';return}}
+    if(id!==runId){stopCam();return}
+    track=stream.getVideoTracks()[0];v.srcObject=stream;
+    var p=v.play();if(p&&p.catch)p.catch(function(){$('go').hidden=false});
+    v.onplaying=function(){$('go').hidden=true;msg.textContent='เล็ง QR บนใบส่งของให้อยู่ในกรอบ';caps()};
+    await listCams();try{store('dev',track.getSettings().deviceId||'')}catch(e){}
+    watch();tick(id)}
+  sel.onchange=function(){unlock();start(sel.value)};
+  $('flip').onclick=function(){unlock();if(cams.length<2)return;var i=cams.findIndex(function(d){return d.deviceId===sel.value});start(cams[(i+1)%cams.length].deviceId)};
+  zoom.oninput=function(){$('zv').textContent=Number(zoom.value).toFixed(1)+'×';try{track.applyConstraints({advanced:[{zoom:Number(zoom.value)}]})}catch(e){}};
+  torch.onclick=function(){torchOn=!torchOn;try{track.applyConstraints({advanced:[{torch:torchOn}]});torch.classList.toggle('on',torchOn)}catch(e){}};
+  $('goBtn').onclick=function(){unlock();$('go').hidden=true;if(stream&&stream.active){v.play().catch(function(){});watch()}else start(store('dev'))};
+  $('back').onclick=function(){goBack('')};
+  $('man').onsubmit=function(e){e.preventDefault();var o=parse($('oid').value);if(o){done=true;goBack(o)}else msg.textContent='เลขออเดอร์ไม่ถูกต้อง'};
+  try{if('BarcodeDetector' in window)BarcodeDetector.getSupportedFormats().then(function(f){if(f.indexOf('qr_code')>=0)det=new BarcodeDetector({formats:['qr_code']})})}catch(e){}
+  document.addEventListener('visibilitychange',function(){if(document.visibilityState==='visible'&&!done&&(!stream||!stream.active))start(store('dev'))});
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){msg.textContent='เบราว์เซอร์นี้เปิดกล้องไม่ได้ ลองเปิดด้วย Safari หรือ Chrome';return}
+  start(store('dev'));
+  setTimeout(function(){if(!done&&ac&&ac.state!=='running'){$('goBtn').textContent='แตะเพื่อเริ่มสแกน';$('go').hidden=false}},400);
+})();
+</script>
+</body>
+</html>
