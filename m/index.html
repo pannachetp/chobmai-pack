@@ -49,7 +49,7 @@ ul.hist small{grid-column:1 / -1;color:#8a7480;font-size:12.5px}ul.hist b.p{colo
   function load(src){return new Promise(function(res,rej){var s=document.createElement('script');s.src=src;s.onload=res;s.onerror=function(){rej(new Error('โหลด LINE ไม่สำเร็จ ตรวจอินเทอร์เน็ตแล้วลองใหม่'))};document.head.appendChild(s)})}
   function clearCode(){code='';try{sessionStorage.removeItem('cbm_c')}catch(e){}try{history.replaceState(null,'',location.pathname)}catch(e){}}
   function fail(e){app.innerHTML='<div class="card"><div class="msg err">'+esc(e&&e.message||e)+'</div><button class="main" type="button" onclick="location.reload()">ลองใหม่</button></div>'}
-  function rules(){return '<p class="muted">ทุก '+n(cfg.rate)+' บาท ได้ 1 แต้ม · แต้มใช้ได้หลังรับสินค้า '+n(cfg.pendingDays)+' วัน · มีอายุ '+n(cfg.expireMonths)+' เดือน · ใช้แต้มได้โดยแจ้งแอดมินตอนสั่งซื้อ</p>'}
+  function rules(){return '<p class="muted">ทุก '+n(cfg.rate)+' บาท ได้ 1 แต้ม · แต้มใช้ได้หลังรับสินค้า '+n(cfg.pendingDays)+' วัน · '+(cfg.expireMonths?'มีอายุ '+n(cfg.expireMonths)+' เดือน':'ไม่มีวันหมดอายุ')+' · ใช้แต้มได้โดยแจ้งแอดมินตอนสั่งซื้อ</p>'}
   function showMe(r,note){
     if(!r.linked){regForm({lineName:r.lineName,err:note&&note.err?note.t:''});return}
     var b=r.bal||{};
