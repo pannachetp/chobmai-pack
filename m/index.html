@@ -51,13 +51,35 @@ ul.hist small{grid-column:1 / -1;color:#8a7480;font-size:12.5px}ul.hist b.p{colo
   function fail(e){app.innerHTML='<div class="card"><div class="msg err">'+esc(e&&e.message||e)+'</div><button class="main" type="button" onclick="location.reload()">ลองใหม่</button></div>'}
   function rules(){return '<p class="muted">ทุก '+n(cfg.rate)+' บาท ได้ 1 แต้ม · แต้มใช้ได้หลังรับสินค้า '+n(cfg.pendingDays)+' วัน · มีอายุ '+n(cfg.expireMonths)+' เดือน · ใช้แต้มได้โดยแจ้งแอดมินตอนสั่งซื้อ</p>'}
   function showMe(r,note){
-    if(!r.linked){app.innerHTML='<div class="card">'+(note?'<div class="msg '+(note.err?'err':'ok')+'">'+esc(note.t)+'</div>':'')+'<h2>สวัสดี '+esc(lineName||r.lineName||'')+'</h2><p>คุณยังไม่ได้เชื่อมบัญชีสมาชิก</p><p class="muted">สแกน QR บนการ์ดสะสมแต้มที่อยู่ในกล่องพัสดุของร้าน เพื่อเริ่มสะสมแต้มและดูแต้มที่มีอยู่</p></div><div class="card">'+rules()+'</div>';return}
+    if(!r.linked){regForm({lineName:r.lineName,err:note&&note.err?note.t:''});return}
     var b=r.bal||{};
     app.innerHTML='<div class="card">'+(note?'<div class="msg '+(note.err?'err':'ok')+'">'+esc(note.t)+'</div>':'')+
       '<div class="pts"><small>แต้มที่ใช้ได้</small><b>'+n(b.avail)+'</b><small>'+esc(r.name||'')+' · '+esc(r.phone)+'</small></div>'+
       '<div class="row"><div><b>'+n(b.pending)+'</b><span>รอยืนยัน'+(b.nextAvail?' · ใช้ได้ '+d(b.nextAvail):'')+'</span></div><div><b>'+n(b.exp30)+'</b><span>หมดอายุใน 30 วัน</span></div></div></div>'+
       '<div class="card"><h2>ประวัติแต้ม</h2>'+(r.hist&&r.hist.length?'<ul class="hist">'+r.hist.map(function(h){return '<li><span>'+esc(h.t)+(h.oid?' · ออเดอร์ '+esc(h.oid):'')+'</span><b class="'+(h.pts<0?'n':'p')+'">'+(h.pts>0?'+':'')+n(h.pts)+'</b><small>'+d(h.at)+(h.pts>0&&h.availAt>Date.now()?' · ใช้ได้ '+d(h.availAt):'')+(h.pts>0&&h.expAt?' · หมดอายุ '+d(h.expAt):'')+'</small></li>'}).join('')+'</ul>':'<p class="muted">ยังไม่มีประวัติ</p>')+'</div>'+
       '<div class="card">'+rules()+'</div>'}
+  function regForm(v){
+    var no=!!v.needOrder;
+    app.innerHTML='<div class="card"><h2>'+(no?'ยืนยันว่าเป็นเบอร์ของคุณ':'สมัครสมาชิก')+'</h2>'+(v.err?'<div class="msg err">'+esc(v.err)+'</div>':'')+
+      (no?'<p class="muted">เบอร์ '+esc(v.phone)+' เคยสั่งซื้อกับร้านแล้ว กรอกเลขออเดอร์ใดก็ได้ของเบอร์นี้ (ดูได้จากแชทยืนยันออเดอร์หรือใบปะหน้า) แต้มเดิมจะรวมเข้าบัญชีนี้</p>'+
+        '<form id="f"><label for="oid">เลขออเดอร์</label><input id="oid" type="tel" inputmode="numeric" placeholder="เช่น 8336" required'+(v.locked?' disabled':'')+'>'+
+        '<button class="main" type="submit"'+(v.locked?' disabled':'')+'>ยืนยัน</button><button class="main" type="button" id="back" style="background:#fff;color:#7b1e4f;border:1.5px solid #d9c9d1">เปลี่ยนเบอร์</button></form>'
+      :'<p class="muted">สวัสดี '+esc(v.lineName||lineName||'')+' · กรอกเบอร์โทรเพื่อเริ่มสะสมแต้ม ใช้เบอร์เดียวกับที่สั่งซื้อ แต้มจากทุกช่องทางจะรวมกัน</p>'+
+        '<form id="f"><label for="ph">เบอร์โทรของคุณ</label><input id="ph" type="tel" inputmode="tel" autocomplete="tel" placeholder="08x-xxx-xxxx" required value="'+esc(v.phone||'')+'">'+
+        '<label class="chk"><input type="checkbox" id="ok" required'+(v.consent?' checked':'')+'><span>ฉันยินยอมให้ร้านชอบไหมใช้เบอร์โทรและบัญชี LINE ของฉัน เพื่อสะสมแต้ม แจ้งเรื่องแต้ม และส่งข่าวสารหรือโปรโมชันของร้าน ยกเลิกได้ทุกเมื่อโดยแจ้งร้าน</span></label>'+
+        '<button class="main" type="submit">สมัครสมาชิก</button></form><p class="muted" style="margin-top:12px">มีการ์ดสะสมแต้มในกล่องพัสดุ? สแกน QR บนการ์ดเพื่อรับแต้มของออเดอร์นั้น</p>')+
+      '</div><div class="card">'+rules()+'</div>';
+    var bk=document.getElementById('back');if(bk)bk.onclick=function(){regForm({lineName:v.lineName,phone:v.phone,consent:true})};
+    document.getElementById('f').onsubmit=function(e){e.preventDefault();
+      var p={idToken:tok,phone:v.phone,consent:true};
+      if(!no){p.phone=document.getElementById('ph').value;p.consent=document.getElementById('ok').checked;
+        if(!/^0\d{8,9}$/.test(p.phone.replace(/\D/g,'').replace(/^66/,'0'))){regForm({lineName:v.lineName,phone:p.phone,consent:p.consent,err:'เบอร์โทรไม่ถูกต้อง'});return}}
+      else p.oid=document.getElementById('oid').value.replace(/^#/,'').trim();
+      var btn=this.querySelector('button[type=submit]');btn.disabled=true;btn.textContent='กำลังบันทึก…';
+      post('mRegister',p).then(function(r){
+        if(r.needReg){regForm({lineName:v.lineName,phone:p.phone,consent:true,needOrder:r.needOrder,locked:r.locked,err:r.err});return}
+        showMe(r,{t:r.msg||'สมัครสมาชิกเรียบร้อย'})
+      }).catch(function(e){regForm({lineName:v.lineName,phone:p.phone,consent:p.consent,needOrder:no,err:e.message||String(e)})})}}
   function claimForm(r,err){
     var needPhone=!!r.needPhone;
     app.innerHTML='<div class="card"><h2>รับแต้มจากการ์ด</h2>'+(err?'<div class="msg err">'+esc(err)+'</div>':'')+
